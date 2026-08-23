@@ -1,0 +1,1142 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cyberpunk Gravity Kangaroo</title>
+  <style>
+    :root {
+      --bg: #05010d;
+      --panel: rgba(8, 4, 22, 0.92);
+      --cyan: #00f6ff;
+      --magenta: #ff2bd6;
+      --lime: #c8ff3d;
+      --text: #e8f7ff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      font-family: "Segoe UI", Orbitron, system-ui, sans-serif;
+      color: var(--text);
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+    .overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(ellipse at center, rgba(40, 0, 60, 0.55), rgba(2, 0, 8, 0.88));
+      z-index: 10;
+    }
+    .overlay.hidden { display: none; }
+    .panel {
+      width: min(440px, 92vw);
+      padding: 28px 26px 24px;
+      background: var(--panel);
+      border: 1px solid rgba(0, 246, 255, 0.45);
+      box-shadow: 0 0 30px rgba(255, 43, 214, 0.25), inset 0 0 40px rgba(0, 246, 255, 0.06);
+      text-align: center;
+    }
+    .panel h1 {
+      font-size: 1.55rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--cyan);
+      text-shadow: 0 0 16px #00f6ff, 0 0 32px #ff2bd6;
+      margin-bottom: 8px;
+    }
+    .panel p { color: #9fd7e8; font-size: 0.92rem; margin-bottom: 16px; line-height: 1.4; }
+    label { display: block; text-align: left; font-size: 0.78rem; letter-spacing: 0.12em; color: var(--magenta); margin-bottom: 6px; }
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+      background: #0a0618;
+      border: 1px solid rgba(0, 246, 255, 0.4);
+      color: var(--text);
+      font-size: 1rem;
+      outline: none;
+    }
+    input[type="text"]:focus { box-shadow: 0 0 12px rgba(0, 246, 255, 0.35); }
+    .btn-row { display: flex; flex-direction: column; gap: 10px; }
+    button {
+      padding: 11px 14px;
+      border: 1px solid var(--cyan);
+      background: transparent;
+      color: var(--cyan);
+      font-size: 0.95rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    button:hover {
+      background: rgba(0, 246, 255, 0.12);
+      box-shadow: 0 0 18px rgba(0, 246, 255, 0.4);
+    }
+    button.secondary { border-color: var(--magenta); color: var(--magenta); }
+    button.secondary:hover {
+      background: rgba(255, 43, 214, 0.12);
+      box-shadow: 0 0 18px rgba(255, 43, 214, 0.4);
+    }
+    .lb-list { list-style: none; text-align: left; max-height: 320px; overflow: auto; margin: 8px 0 16px; }
+    .lb-list li {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 6px;
+      border-bottom: 1px solid rgba(0, 246, 255, 0.15);
+      font-size: 0.92rem;
+    }
+    .lb-list li span:first-child { color: var(--lime); }
+    .hint { font-size: 0.78rem; color: #7aa; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="menu" class="overlay">
+    <div class="panel">
+      <h1>Cyberpunk Gravity Kangaroo</h1>
+      <p>Пробіл або клік — змінити гравітацію в будь-який момент польоту. Уникай кактусів і пил.</p>
+      <label for="nick">НІКНЕЙМ</label>
+      <input id="nick" type="text" maxlength="16" placeholder="Player" autocomplete="off" />
+      <div class="btn-row">
+        <button id="startBtn">Почати гру</button>
+        <button id="lbBtn" class="secondary">Таблиця лідерів</button>
+      </div>
+      <p class="hint">Рекорди зберігаються локально на цьому пристрої</p>
+    </div>
+  </div>
+
+  <div id="leaderboard" class="overlay hidden">
+    <div class="panel">
+      <h1>Leaderboard</h1>
+      <p>ТОП-10 гравців</p>
+      <ol id="lbList" class="lb-list"></ol>
+      <button id="lbClose">Закрити</button>
+    </div>
+  </div>
+
+  <div id="gameover" class="overlay hidden">
+    <div class="panel">
+      <h1>Game Over</h1>
+      <p id="goScore">Очки: 0</p>
+      <div class="btn-row">
+        <button id="restartBtn">Restart</button>
+        <button id="goMenuBtn" class="secondary">Меню</button>
+        <button id="goLbBtn" class="secondary">Таблиця лідерів</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "cgk_leaderboard_v1";
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const menuEl = document.getElementById("menu");
+    const lbEl = document.getElementById("leaderboard");
+    const goEl = document.getElementById("gameover");
+    const nickInput = document.getElementById("nick");
+    const lbList = document.getElementById("lbList");
+    const goScore = document.getElementById("goScore");
+
+    const state = {
+      mode: "menu",
+      nick: "",
+      score: 0,
+      highThisRun: 0,
+      time: 0,
+      speed: 280,
+      gravityDir: 1,
+      kangaroo: null,
+      sparks: [],
+      sparkAcc: 0,
+      obstacles: [],
+      spawnTimer: 0,
+      nextGap: 2.8,
+      particles: [],
+      gridOffset: 0,
+      shake: 0,
+      lastTs: 0
+    };
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    function playBounds() {
+      const h = canvas.height;
+      const margin = Math.max(70, h * 0.12);
+      return { top: margin, bottom: h - margin, left: 0, right: canvas.width };
+    }
+
+    function loadBoard() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const data = raw ? JSON.parse(raw) : [];
+        return Array.isArray(data) ? data : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveBoard(board) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(board));
+    }
+
+    function upsertScore(nick, score) {
+      const name = (nick || "Player").trim().slice(0, 16) || "Player";
+      const board = loadBoard();
+      const idx = board.findIndex((p) => p.nick.toLowerCase() === name.toLowerCase());
+      if (idx >= 0) {
+        if (score > board[idx].score) board[idx].score = score;
+      } else {
+        board.push({ nick: name, score });
+      }
+      board.sort((a, b) => b.score - a.score);
+      saveBoard(board);
+      return board;
+    }
+
+    function renderLeaderboard() {
+      const top = loadBoard().sort((a, b) => b.score - a.score).slice(0, 10);
+      lbList.innerHTML = top.length
+        ? top.map((p, i) => `<li><span>${i + 1}. ${escapeHtml(p.nick)}</span><span>${p.score}</span></li>`).join("")
+        : "<li><span>Поки немає записів</span><span>—</span></li>";
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    function show(el) { el.classList.remove("hidden"); }
+    function hide(el) { el.classList.add("hidden"); }
+
+    let audioCtx = null;
+
+    function ensureAudio() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    }
+
+    function envGain(ctx, peak, dur, attack = 0.008) {
+      const g = ctx.createGain();
+      const t = ctx.currentTime;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + attack);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      return g;
+    }
+
+    function sfxGravity() {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const g = envGain(ctx, 0.12, 0.22, 0.006);
+      osc.type = "sawtooth";
+      osc2.type = "square";
+      const up = state.gravityDir < 0;
+      osc.frequency.setValueAtTime(up ? 140 : 320, t);
+      osc.frequency.exponentialRampToValueAtTime(up ? 520 : 90, t + 0.2);
+      osc2.frequency.setValueAtTime(up ? 90 : 180, t);
+      osc2.frequency.exponentialRampToValueAtTime(up ? 240 : 70, t + 0.18);
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(900, t);
+      filter.frequency.linearRampToValueAtTime(1800, t + 0.12);
+      osc.connect(filter);
+      osc2.connect(filter);
+      filter.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc2.start(t);
+      osc.stop(t + 0.24);
+      osc2.stop(t + 0.24);
+    }
+
+    function sfxPass() {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = envGain(ctx, 0.08, 0.12, 0.004);
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(740, t);
+      osc.frequency.exponentialRampToValueAtTime(1180, t + 0.08);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.14);
+    }
+
+    function sfxDeath() {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const dur = 0.55;
+      const n = Math.floor(ctx.sampleRate * dur);
+      const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const noiseG = envGain(ctx, 0.18, dur, 0.01);
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(900, t);
+      bp.frequency.exponentialRampToValueAtTime(180, t + dur);
+      src.connect(bp);
+      bp.connect(noiseG);
+      noiseG.connect(ctx.destination);
+      src.start(t);
+
+      const osc = ctx.createOscillator();
+      const g = envGain(ctx, 0.14, 0.5, 0.01);
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(220, t);
+      osc.frequency.exponentialRampToValueAtTime(42, t + 0.48);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.52);
+    }
+
+    function resetKangaroo() {
+      const b = playBounds();
+      const y = b.bottom - 12;
+      state.kangaroo = {
+        x: Math.min(160, canvas.width * 0.18),
+        y,
+        vy: 0,
+        w: 78,
+        h: 54,
+        hop: 0
+      };
+      state.sparks = [];
+      state.sparkAcc = 0;
+      state.gravityDir = 1;
+    }
+
+    function startGame() {
+      const nick = nickInput.value.trim().slice(0, 16);
+      if (!nick) {
+        nickInput.focus();
+        nickInput.style.borderColor = "#ff2bd6";
+        return;
+      }
+      nickInput.style.borderColor = "";
+      localStorage.setItem("cgk_last_nick", nick);
+      state.nick = nick;
+      state.mode = "play";
+      state.score = 0;
+      state.time = 0;
+      state.speed = 280;
+      state.obstacles = [];
+      state.particles = [];
+      state.sparks = [];
+      ensureAudio();
+      state.spawnTimer = 0;
+      state.nextGap = 3.4;
+      state.shake = 0;
+      resetKangaroo();
+      hide(menuEl);
+      hide(goEl);
+      hide(lbEl);
+    }
+
+    function gameOver() {
+      if (state.mode !== "play") return;
+      state.mode = "dead";
+      state.shake = 14;
+      sfxDeath();
+      upsertScore(state.nick, Math.floor(state.score));
+      goScore.textContent = `Очки: ${Math.floor(state.score)}  ·  ${escapeHtml(state.nick)}`;
+      show(goEl);
+    }
+
+    function flipGravity() {
+      if (state.mode !== "play") return;
+      state.gravityDir *= -1;
+      const k = state.kangaroo;
+      k.vy += state.gravityDir * 90;
+      burst(k.x, k.y - 34 * state.gravityDir, state.gravityDir > 0 ? "#00f6ff" : "#ff2bd6");
+      sfxGravity();
+    }
+
+    document.getElementById("startBtn").onclick = startGame;
+    document.getElementById("lbBtn").onclick = () => { renderLeaderboard(); show(lbEl); };
+    document.getElementById("lbClose").onclick = () => hide(lbEl);
+    document.getElementById("restartBtn").onclick = () => {
+      hide(goEl);
+      nickInput.value = state.nick;
+      startGame();
+    };
+    document.getElementById("goMenuBtn").onclick = () => {
+      hide(goEl);
+      show(menuEl);
+      state.mode = "menu";
+    };
+    document.getElementById("goLbBtn").onclick = () => { renderLeaderboard(); show(lbEl); };
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (state.mode === "play") flipGravity();
+      }
+      if (e.code === "Enter" && state.mode === "menu") startGame();
+    });
+    canvas.addEventListener("pointerdown", () => {
+      if (state.mode === "play") flipGravity();
+    });
+
+    function burst(x, y, color) {
+      for (let i = 0; i < 14; i++) {
+        state.particles.push({
+          x, y,
+          vx: (Math.random() - 0.5) * 220,
+          vy: (Math.random() - 0.5) * 220,
+          life: 0.45 + Math.random() * 0.3,
+          color
+        });
+      }
+    }
+
+    function difficulty() {
+      const s = state.time * 22;
+      const speed = 280 + Math.min(420, s * 0.35);
+      const gap = Math.max(0.72, 3.55 - s * 0.0042);
+      const sawChance = Math.min(0.42, 0.04 + s / 18000);
+      const movingSaw = s > 1800;
+      return { speed, gap, sawChance, movingSaw };
+    }
+
+    function spawnObstacle() {
+      const b = playBounds();
+      const d = difficulty();
+      const x = canvas.width + 80;
+      const roll = Math.random();
+
+      if (roll < d.sawChance) {
+        const radius = 22 + Math.random() * 10;
+        const minY = b.top + radius + 18;
+        const maxY = b.bottom - radius - 18;
+        const y = minY + Math.random() * (maxY - minY);
+        state.obstacles.push({
+          type: "saw",
+          x, y, r: radius,
+          spin: 0,
+          vx: d.movingSaw && Math.random() < Math.min(0.65, (state.time * 22 - 1800) / 4000)
+            ? -40 - Math.random() * 90
+            : 0,
+          passed: false
+        });
+        return;
+      }
+
+      const fromCeil = Math.random() < 0.5;
+      const h = 70 + Math.random() * 90;
+      const w = 28 + Math.random() * 16;
+      state.obstacles.push({
+        type: "cactus",
+        x,
+        y: fromCeil ? b.top : b.bottom,
+        w, h,
+        fromCeil,
+        pulse: Math.random() * Math.PI * 2,
+        passed: false
+      });
+    }
+
+    function kangarooHitbox() {
+      const k = state.kangaroo;
+      const h = 70;
+      const w = 54;
+      return {
+        x: k.x - 15,
+        y: state.gravityDir > 0 ? k.y - h + 6 : k.y - 6,
+        w,
+        h
+      };
+    }
+
+    function circleRect(cx, cy, r, rect) {
+      const nx = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+      const ny = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+      const dx = cx - nx;
+      const dy = cy - ny;
+      return dx * dx + dy * dy < r * r;
+    }
+
+    function cactusPoly(o) {
+      const dir = o.fromCeil ? 1 : -1;
+      const baseY = o.y;
+      const tipY = baseY + dir * o.h;
+      return {
+        x: o.x - o.w * 0.5,
+        y: Math.min(baseY, tipY),
+        w: o.w,
+        h: o.h * 0.92
+      };
+    }
+
+    function update(dt) {
+      const b = playBounds();
+      const d = difficulty();
+      state.speed = d.speed;
+      state.time += dt;
+      state.gridOffset += state.speed * dt;
+      if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 28);
+
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const p = state.particles[i];
+        p.life -= dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.life <= 0) state.particles.splice(i, 1);
+      }
+
+      for (let i = state.sparks.length - 1; i >= 0; i--) {
+        const sp = state.sparks[i];
+        sp.life -= dt;
+        for (const pt of sp.pts) {
+          pt.x -= state.speed * dt * 0.35;
+        }
+        if (sp.life <= 0) state.sparks.splice(i, 1);
+      }
+
+      if (state.mode !== "play") return;
+
+      state.score += dt * 2;
+      state.spawnTimer += dt;
+      if (state.spawnTimer >= state.nextGap) {
+        state.spawnTimer = 0;
+        state.nextGap = d.gap * (0.85 + Math.random() * 0.45);
+        spawnObstacle();
+        if (state.time > 40 && Math.random() < 0.18) {
+          state.nextGap *= 0.55;
+        }
+      }
+
+      const k = state.kangaroo;
+      const g = 2100 * state.gravityDir;
+      k.vy += g * dt;
+      k.vy *= 0.992;
+      k.y += k.vy * dt;
+      k.hop += dt * 14;
+
+      spawnElectric(dt);
+
+      const floorY = b.bottom - 12;
+      const ceilY = b.top + 12;
+      if (k.y > floorY) {
+        k.y = floorY;
+        k.vy = Math.min(k.vy, 0);
+      }
+      if (k.y < ceilY) {
+        k.y = ceilY;
+        k.vy = Math.max(k.vy, 0);
+      }
+
+      for (let i = state.obstacles.length - 1; i >= 0; i--) {
+        const o = state.obstacles[i];
+        o.x -= state.speed * dt;
+        if (o.type === "saw") {
+          o.spin += dt * 8;
+          o.x += o.vx * dt;
+          const minX = 40 + o.r;
+          if (o.x < minX) o.vx = Math.abs(o.vx);
+        } else {
+          o.pulse += dt * 4;
+        }
+        if (!o.passed && o.x < k.x - 36) {
+          o.passed = true;
+          sfxPass();
+        }
+        if (o.x < -120) state.obstacles.splice(i, 1);
+      }
+
+      const hit = kangarooHitbox();
+      for (const o of state.obstacles) {
+        if (o.type === "saw") {
+          if (circleRect(o.x, o.y, o.r * 0.82, hit)) gameOver();
+        } else {
+          const r = cactusPoly(o);
+          if (
+            hit.x < r.x + r.w &&
+            hit.x + hit.w > r.x &&
+            hit.y < r.y + r.h &&
+            hit.y + hit.h > r.y
+          ) gameOver();
+        }
+      }
+    }
+
+    function drawBackground() {
+      const w = canvas.width;
+      const h = canvas.height;
+      const b = playBounds();
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "#120024");
+      g.addColorStop(0.5, "#07010f");
+      g.addColorStop(1, "#1a0030");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.globalAlpha = 0.35;
+      for (let i = 0; i < 40; i++) {
+        const sx = (i * 97 + state.time * 12) % w;
+        const sy = (i * 53) % h;
+        ctx.fillStyle = i % 3 ? "#00f6ff" : "#ff2bd6";
+        ctx.fillRect(sx, sy, 2, 2);
+      }
+      ctx.restore();
+
+      ctx.fillStyle = "#090414";
+      ctx.fillRect(0, 0, w, b.top);
+      ctx.fillRect(0, b.bottom, w, h - b.bottom);
+
+      drawGrid(b.top, 1);
+      drawGrid(b.bottom, -1);
+
+      ctx.strokeStyle = "rgba(0, 246, 255, 0.7)";
+      ctx.lineWidth = 2;
+      ctx.shadowColor = "#00f6ff";
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.moveTo(0, b.top);
+      ctx.lineTo(w, b.top);
+      ctx.moveTo(0, b.bottom);
+      ctx.lineTo(w, b.bottom);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+
+    function drawGrid(y, dir) {
+      const w = canvas.width;
+      const step = 46;
+      const off = state.gridOffset % step;
+      ctx.strokeStyle = "rgba(255, 43, 214, 0.22)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = -step; x < w + step; x += step) {
+        const px = x - off;
+        ctx.moveTo(px, y);
+        ctx.lineTo(px + 18 * dir, y + 36 * dir);
+      }
+      for (let i = 1; i < 4; i++) {
+        const gy = y + i * 12 * dir;
+        ctx.moveTo(0, gy);
+        ctx.lineTo(w, gy);
+      }
+      ctx.stroke();
+    }
+
+    function spawnElectric(dt) {
+      const k = state.kangaroo;
+      const cy = k.y - 34 * state.gravityDir;
+      state.sparkAcc += dt;
+      while (state.sparkAcc > 0.018) {
+        state.sparkAcc -= 0.018;
+        const bolts = 2 + (Math.random() * 3 | 0);
+        for (let b = 0; b < bolts; b++) {
+          const pts = [];
+          const around = Math.random();
+          let x = k.x + (around < 0.7 ? -8 - Math.random() * 28 : (Math.random() - 0.5) * 70);
+          let y = cy + (Math.random() - 0.5) * 52;
+          const segs = 3 + (Math.random() * 4 | 0);
+          for (let s = 0; s < segs; s++) {
+            pts.push({ x, y });
+            x -= 6 + Math.random() * 16;
+            y += (Math.random() - 0.5) * 18;
+          }
+          state.sparks.push({
+            pts,
+            life: 0.05 + Math.random() * 0.11,
+            max: 0.16,
+            color: Math.random() < 0.55 ? "#00f6ff" : "#ff2bd6",
+            width: 0.8 + Math.random() * 1.6
+          });
+        }
+        if (Math.random() < 0.35) {
+          const a0 = Math.random() * Math.PI * 2;
+          const arc = [];
+          for (let i = 0; i < 6; i++) {
+            const a = a0 + i * 0.35;
+            const r = 26 + Math.random() * 18;
+            arc.push({
+              x: k.x + Math.cos(a) * r,
+              y: cy + Math.sin(a) * r * 0.7
+            });
+          }
+          state.sparks.push({
+            pts: arc,
+            life: 0.07,
+            max: 0.1,
+            color: "#c8ff3d",
+            width: 1.2
+          });
+        }
+      }
+      if (state.sparks.length > 90) state.sparks.splice(0, state.sparks.length - 90);
+    }
+
+    function drawElectric() {
+      for (const sp of state.sparks) {
+        if (sp.pts.length < 2) continue;
+        const a = Math.max(0, sp.life / sp.max);
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.strokeStyle = sp.color;
+        ctx.shadowColor = sp.color;
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = sp.width;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(sp.pts[0].x, sp.pts[0].y);
+        for (let i = 1; i < sp.pts.length; i++) ctx.lineTo(sp.pts[i].x, sp.pts[i].y);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = "#ffffff";
+        ctx.globalAlpha = a * 0.85;
+        ctx.lineWidth = Math.max(0.4, sp.width * 0.35);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    const ROO_S = 0.58;
+
+    function capsulePath(x1, y1, x2, y2, r1, r2) {
+      const a = Math.atan2(y2 - y1, x2 - x1);
+      ctx.beginPath();
+      ctx.arc(x1, y1, r1, a + Math.PI / 2, a + Math.PI * 1.5);
+      ctx.arc(x2, y2, r2, a - Math.PI / 2, a + Math.PI / 2);
+      ctx.closePath();
+    }
+
+    function neonShape(fill, edge, width, blur) {
+      ctx.fillStyle = fill;
+      ctx.shadowColor = edge;
+      ctx.shadowBlur = blur;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+
+    function rooTorsoPath() {
+      ctx.beginPath();
+      ctx.moveTo(-20, -40);
+      ctx.bezierCurveTo(-28, -60, -16, -80, 6, -83);
+      ctx.bezierCurveTo(24, -85, 38, -80, 42, -71);
+      ctx.bezierCurveTo(46, -62, 38, -52, 28, -47);
+      ctx.bezierCurveTo(16, -40, -2, -35, -20, -40);
+      ctx.closePath();
+    }
+
+    function drawRooLeg(p, fill, edge, far) {
+      const hipX = -6;
+      const hipY = -46;
+      const t1 = 0.96 + 0.44 * Math.sin(p);
+      const t2 = 2.18 - 0.36 * Math.sin(p + 0.9);
+      const t3 = 0.05 + 0.32 * Math.sin(p + 1.8);
+      const kneeX = hipX + Math.cos(t1) * 26;
+      const kneeY = hipY + Math.sin(t1) * 26;
+      const ankX = kneeX + Math.cos(t2) * 30;
+      const ankY = kneeY + Math.sin(t2) * 30;
+      const toeX = ankX + Math.cos(t3) * 34;
+      const toeY = ankY + Math.sin(t3) * 34;
+
+      ctx.save();
+      if (far) ctx.globalAlpha = 0.7;
+      const blur = far ? 0 : 12;
+
+      capsulePath(hipX, hipY, kneeX, kneeY, 13, 8);
+      neonShape(fill, edge, 1.6, blur);
+      capsulePath(kneeX, kneeY, ankX, ankY, 8, 5.5);
+      neonShape(fill, edge, 1.4, blur);
+      capsulePath(ankX, ankY, toeX, toeY, 6, 4);
+      neonShape(fill, edge, 1.4, blur);
+
+      ctx.fillStyle = far ? "#0b1c2b" : "#d9fbff";
+      for (let i = -1; i <= 1; i++) {
+        const off = i * 3.2;
+        const bx = toeX - Math.sin(t3) * off;
+        const by = toeY + Math.cos(t3) * off;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + Math.cos(t3) * 7, by + Math.sin(t3) * 7);
+        ctx.lineTo(bx - Math.sin(t3) * 1.8, by + Math.cos(t3) * 1.8);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      if (!far) {
+        ctx.strokeStyle = "#c8ff3d";
+        ctx.shadowColor = "#c8ff3d";
+        ctx.shadowBlur = 8;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(kneeX, kneeY, 5, 0, Math.PI * 2);
+        ctx.moveTo(ankX + 4, ankY);
+        ctx.arc(ankX, ankY, 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+      ctx.restore();
+    }
+
+    function drawKangaroo() {
+      const k = state.kangaroo;
+      const p = k.hop;
+      const edge = state.gravityDir > 0 ? "#00f6ff" : "#ff2bd6";
+      const accent = state.gravityDir > 0 ? "#ff2bd6" : "#00f6ff";
+
+      ctx.save();
+      ctx.translate(k.x, k.y);
+      ctx.scale(1, state.gravityDir);
+      ctx.scale(ROO_S, ROO_S);
+      ctx.translate(0, Math.sin(p * 2) * 2.5);
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+
+      const body = ctx.createLinearGradient(-30, -90, 50, -30);
+      body.addColorStop(0, "#0a1a2b");
+      body.addColorStop(0.45, "#15405e");
+      body.addColorStop(0.75, "#1d6b8c");
+      body.addColorStop(1, "#0c2236");
+
+      drawRooLeg(p + Math.PI, "#0a2033", "rgba(0, 246, 255, 0.4)", true);
+
+      const sway = Math.sin(p + 0.6) * 7;
+      ctx.beginPath();
+      ctx.moveTo(-16, -58);
+      ctx.bezierCurveTo(-42, -58 + sway * 0.3, -64, -44 + sway * 0.7, -78, -22 + sway);
+      ctx.quadraticCurveTo(-84, -14 + sway, -72, -12 + sway);
+      ctx.bezierCurveTo(-56, -26 + sway * 0.7, -38, -38 + sway * 0.3, -14, -38);
+      ctx.closePath();
+      neonShape(body, edge, 1.6, 14);
+
+      rooTorsoPath();
+      neonShape(body, edge, 1.8, 18);
+
+      ctx.save();
+      rooTorsoPath();
+      ctx.clip();
+      ctx.strokeStyle = "rgba(140, 245, 255, 0.5)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-24, -66);
+      ctx.lineTo(8, -72);
+      ctx.lineTo(22, -60);
+      ctx.lineTo(44, -62);
+      ctx.moveTo(-12, -42);
+      ctx.lineTo(4, -54);
+      ctx.lineTo(30, -52);
+      ctx.stroke();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -36);
+      ctx.quadraticCurveTo(16, -42, 26, -54);
+      ctx.stroke();
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = accent;
+      ctx.fillRect(14, -78, 4, 32);
+      ctx.restore();
+
+      drawRooLeg(p, "#123047", edge, false);
+
+      const armAng = -0.35 + 0.5 * Math.sin(p + Math.PI);
+      const shX = 30;
+      const shY = -66;
+      const handX = shX + Math.cos(armAng) * 20;
+      const handY = shY - Math.sin(armAng) * 20 + 14;
+      capsulePath(shX, shY, handX, handY, 6, 3.5);
+      neonShape(body, edge, 1.4, 10);
+
+      const earWave = Math.sin(p * 0.9) * 3;
+      capsulePath(56, -98, 46 + earWave, -118, 6, 3);
+      neonShape(body, edge, 1.4, 12);
+      capsulePath(66, -98, 60 + earWave * 0.7, -120, 5.5, 3);
+      neonShape(body, edge, 1.4, 12);
+      ctx.strokeStyle = accent;
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = 8;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(56, -100);
+      ctx.lineTo(47 + earWave, -114);
+      ctx.moveTo(66, -100);
+      ctx.lineTo(61 + earWave * 0.7, -116);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      capsulePath(32, -70, 54, -90, 11, 9);
+      neonShape(body, edge, 1.5, 12);
+
+      ctx.beginPath();
+      ctx.moveTo(42, -80);
+      ctx.bezierCurveTo(42, -96, 52, -106, 64, -104);
+      ctx.bezierCurveTo(74, -102, 84, -96, 86, -88);
+      ctx.bezierCurveTo(88, -82, 80, -78, 70, -79);
+      ctx.bezierCurveTo(58, -80, 48, -74, 44, -72);
+      ctx.closePath();
+      neonShape(body, edge, 1.6, 14);
+
+      ctx.strokeStyle = accent;
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(54, -98);
+      ctx.lineTo(84, -89);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = "#c8ff3d";
+      ctx.shadowColor = "#c8ff3d";
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.ellipse(66, -91, 4.6, 3.4, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#05121c";
+      ctx.beginPath();
+      ctx.ellipse(67, -91, 1.8, 2.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(65, -92.4, 1, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#081420";
+      ctx.beginPath();
+      ctx.ellipse(84, -86, 2.6, 2, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function cactusColumn(cx, y0, y1, r) {
+      const dir = y1 >= y0 ? 1 : -1;
+      ctx.beginPath();
+      ctx.moveTo(cx - r, y0);
+      ctx.bezierCurveTo(cx - r * 1.05, y0 + (y1 - y0) * 0.35, cx - r * 0.92, y1 - dir * r, cx - r * 0.55, y1);
+      ctx.quadraticCurveTo(cx, y1 + dir * r * 0.85, cx + r * 0.55, y1);
+      ctx.bezierCurveTo(cx + r * 0.92, y1 - dir * r, cx + r * 1.05, y0 + (y1 - y0) * 0.35, cx + r, y0);
+      ctx.quadraticCurveTo(cx, y0 - dir * r * 0.15, cx - r, y0);
+      ctx.closePath();
+    }
+
+    function cactusArm(side, yJoin, reach, up, r, dir) {
+      const x1 = side * reach;
+      const yBend = yJoin + dir * 10;
+      const yTip = yJoin + dir * up;
+      ctx.beginPath();
+      ctx.moveTo(side * 4, yJoin - dir * r * 0.2);
+      ctx.bezierCurveTo(side * reach * 0.45, yJoin, x1, yBend - dir * 4, x1, yBend + dir * r);
+      ctx.quadraticCurveTo(x1 - side * r * 0.1, yTip + dir * r * 0.9, x1 - side * r * 0.55, yTip);
+      ctx.quadraticCurveTo(x1 - side * r * 1.15, yTip + dir * 4, x1 - side * r, yBend + dir * 8);
+      ctx.bezierCurveTo(side * reach * 0.35, yJoin + dir * r * 1.4, side * 2, yJoin + dir * r, -side * 2, yJoin + dir * r * 0.4);
+      ctx.closePath();
+    }
+
+    function drawCactusSpines(cx, y0, y1, r, dir) {
+      const h = Math.abs(y1 - y0);
+      ctx.strokeStyle = "rgba(210, 255, 160, 0.75)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let i = 6; i < h - 8; i += 7) {
+        const y = y0 + dir * i;
+        const w = r * (0.78 + 0.18 * Math.sin(i * 0.2));
+        for (const side of [-1, 1]) {
+          const ang = side * (0.35 + (i % 3) * 0.12);
+          ctx.moveTo(cx + side * w * 0.92, y);
+          ctx.lineTo(cx + side * (w + 6 + (i % 2)), y + dir * Math.sin(ang) * 3);
+        }
+      }
+      ctx.stroke();
+    }
+
+    function drawCactus(o) {
+      const dir = o.fromCeil ? 1 : -1;
+      const glow = 12 + Math.sin(o.pulse) * 5;
+      const trunkR = o.w * 0.42;
+      const yTip = dir * o.h;
+      ctx.save();
+      ctx.translate(o.x, o.y);
+
+      ctx.shadowColor = "#9dff3a";
+      ctx.shadowBlur = glow;
+
+      const skin = ctx.createLinearGradient(-trunkR, 0, trunkR, 0);
+      skin.addColorStop(0, "#163016");
+      skin.addColorStop(0.35, "#3db84a");
+      skin.addColorStop(0.5, "#7dff6a");
+      skin.addColorStop(0.7, "#2f9a44");
+      skin.addColorStop(1, "#102410");
+
+      cactusColumn(0, 0, yTip, trunkR);
+      ctx.fillStyle = skin;
+      ctx.fill();
+      ctx.strokeStyle = "#c8ff3d";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      cactusArm(-1, dir * o.h * 0.42, o.w * 0.85, o.h * 0.28, trunkR * 0.55, dir);
+      ctx.fill();
+      ctx.stroke();
+      cactusArm(1, dir * o.h * 0.58, o.w * 0.78, o.h * 0.22, trunkR * 0.5, dir);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.save();
+      cactusColumn(0, 0, yTip, trunkR);
+      ctx.clip();
+      ctx.strokeStyle = "rgba(10, 40, 14, 0.45)";
+      ctx.lineWidth = 2;
+      for (let i = -2; i <= 2; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * trunkR * 0.32, dir * 4);
+        ctx.quadraticCurveTo(i * trunkR * 0.28, yTip * 0.5, i * trunkR * 0.18, yTip);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      drawCactusSpines(0, 0, yTip, trunkR, dir);
+      drawCactusSpines(-o.w * 0.72, dir * o.h * 0.42, dir * (o.h * 0.42 + o.h * 0.28), trunkR * 0.5, dir);
+      drawCactusSpines(o.w * 0.68, dir * o.h * 0.58, dir * (o.h * 0.58 + o.h * 0.22), trunkR * 0.45, dir);
+
+      ctx.fillStyle = "#ff2bd6";
+      ctx.shadowColor = "#ff2bd6";
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.ellipse(0, yTip + dir * 3, 5.5, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffd36a";
+      ctx.beginPath();
+      ctx.ellipse(0, yTip + dir * 1, 2.4, 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawSaw(o) {
+      ctx.save();
+      ctx.translate(o.x, o.y);
+      ctx.rotate(o.spin);
+      ctx.shadowColor = "#ff2bd6";
+      ctx.shadowBlur = 18;
+      ctx.strokeStyle = "#ff6ad8";
+      ctx.fillStyle = "rgba(255, 43, 214, 0.12)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const teeth = 12;
+      for (let i = 0; i <= teeth; i++) {
+        const a = (i / teeth) * Math.PI * 2;
+        const r = i % 2 === 0 ? o.r : o.r * 0.68;
+        const x = Math.cos(a) * r;
+        const y = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, o.r * 0.28, 0, Math.PI * 2);
+      ctx.strokeStyle = "#00f6ff";
+      ctx.shadowColor = "#00f6ff";
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawHUD() {
+      ctx.save();
+      ctx.font = "700 22px Segoe UI, sans-serif";
+      ctx.fillStyle = "#00f6ff";
+      ctx.shadowColor = "#00f6ff";
+      ctx.shadowBlur = 10;
+      ctx.fillText(`SCORE  ${Math.floor(state.score)}`, 22, 36);
+      if (state.mode === "play") {
+        ctx.font = "13px Segoe UI, sans-serif";
+        ctx.fillStyle = "#ff2bd6";
+        ctx.shadowColor = "#ff2bd6";
+        ctx.fillText(`${state.nick}  ·  SPACE / CLICK — gravity`, 22, 58);
+      }
+      ctx.restore();
+    }
+
+    function drawParticles() {
+      for (const p of state.particles) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.life * 2);
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = p.color;
+        ctx.shadowBlur = 8;
+        ctx.fillRect(p.x, p.y, 3, 3);
+        ctx.restore();
+      }
+    }
+
+    function loop(ts) {
+      if (!state.lastTs) state.lastTs = ts;
+      let dt = (ts - state.lastTs) / 1000;
+      state.lastTs = ts;
+      dt = Math.min(dt, 0.033);
+
+      update(dt);
+
+      ctx.save();
+      if (state.shake) {
+        ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+      }
+      drawBackground();
+      for (const o of state.obstacles) {
+        if (o.type === "cactus") drawCactus(o);
+        else drawSaw(o);
+      }
+      if (state.kangaroo) {
+        drawElectric();
+        drawKangaroo();
+      }
+      drawParticles();
+      drawHUD();
+      ctx.restore();
+
+      requestAnimationFrame(loop);
+    }
+
+    nickInput.value = localStorage.getItem("cgk_last_nick") || "";
+    nickInput.addEventListener("change", () => {
+      localStorage.setItem("cgk_last_nick", nickInput.value.trim().slice(0, 16));
+    });
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
