@@ -38,6 +38,7 @@
       z-index: 10;
     }
     .overlay.hidden { display: none; }
+    #leaderboard { z-index: 20; }
     .panel {
       width: min(440px, 92vw);
       padding: 28px 26px 24px;
@@ -378,7 +379,8 @@
       if (state.mode !== "play") return;
       state.gravityDir *= -1;
       const k = state.kangaroo;
-      k.vy += state.gravityDir * 90;
+      if (k.vy * state.gravityDir < 0) k.vy *= 0.25;
+      k.vy += state.gravityDir * 170;
       burst(k.x, k.y - 34 * state.gravityDir, state.gravityDir > 0 ? "#00f6ff" : "#ff2bd6");
       sfxGravity();
     }
@@ -538,9 +540,10 @@
       }
 
       const k = state.kangaroo;
-      const g = 2100 * state.gravityDir;
+      const g = 2900 * state.gravityDir;
       k.vy += g * dt;
-      k.vy *= 0.992;
+      k.vy *= 0.995;
+      k.vy = Math.max(-1250, Math.min(1250, k.vy));
       k.y += k.vy * dt;
       k.hop += dt * 14;
 
