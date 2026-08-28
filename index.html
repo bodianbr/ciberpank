@@ -151,23 +151,20 @@
     const lbList = document.getElementById("lbList");
     const goScore = document.getElementById("goScore");
 
-    const FIRST_OBSTACLE_SCORE = 3;
-
     const state = {
       mode: "menu",
       nick: "",
       score: 0,
       highThisRun: 0,
       time: 0,
-      speed: 280,
+      speed: 340,
       gravityDir: 1,
       kangaroo: null,
       sparks: [],
       sparkAcc: 0,
       obstacles: [],
       spawnTimer: 0,
-      nextGap: 2.8,
-      firstObstacleSpawned: false,
+      nextGap: 1.1,
       particles: [],
       gridOffset: 0,
       shake: 0,
@@ -354,13 +351,13 @@
       state.mode = "play";
       state.score = 0;
       state.time = 0;
-      state.speed = 280;
+      state.speed = 340;
       state.obstacles = [];
       state.particles = [];
       state.sparks = [];
       ensureAudio();
       state.spawnTimer = 0;
-      state.firstObstacleSpawned = false;
+      state.nextGap = 1.1;
       state.shake = 0;
       resetKangaroo();
       hide(menuEl);
@@ -428,17 +425,17 @@
 
     function difficulty() {
       const s = state.time * 22;
-      const speed = 280 + Math.min(420, s * 0.35);
+      const speed = 340 + Math.min(420, s * 0.35);
       const gap = Math.max(0.68, 2.75 - s * 0.0046);
       const sawChance = Math.min(0.42, 0.04 + s / 18000);
       const movingSaw = s > 1800;
       return { speed, gap, sawChance, movingSaw };
     }
 
-    function spawnObstacle(spawnX) {
+    function spawnObstacle() {
       const b = playBounds();
       const d = difficulty();
-      const x = spawnX ?? canvas.width + 80;
+      const x = canvas.width + 80;
       const roll = Math.random();
 
       if (roll < d.sawChance) {
@@ -532,22 +529,13 @@
       if (state.mode !== "play") return;
 
       state.score += dt * 2;
-
-      if (!state.firstObstacleSpawned && state.score >= FIRST_OBSTACLE_SCORE) {
-        state.firstObstacleSpawned = true;
+      state.spawnTimer += dt;
+      if (state.spawnTimer >= state.nextGap) {
         state.spawnTimer = 0;
         state.nextGap = d.gap * (0.78 + Math.random() * 0.42);
-        const firstX = canvas.width * (0.68 + Math.random() * 0.14);
-        spawnObstacle(firstX);
-      } else if (state.firstObstacleSpawned) {
-        state.spawnTimer += dt;
-        if (state.spawnTimer >= state.nextGap) {
-          state.spawnTimer = 0;
-          state.nextGap = d.gap * (0.78 + Math.random() * 0.42);
-          spawnObstacle();
-          if (state.time > 40 && Math.random() < 0.18) {
-            state.nextGap *= 0.55;
-          }
+        spawnObstacle();
+        if (state.time > 40 && Math.random() < 0.18) {
+          state.nextGap *= 0.55;
         }
       }
 
